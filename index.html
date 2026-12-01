@@ -6,12 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pizarra de Post-its Interactivos</title>
     <link rel="stylesheet" href="styles.css">
-    <link rel="icon" href="data:,"> 
+    <link rel="icon" href="data:,">
 </head>
 
 <body>
 
-    <!-- Modal para INICIAR SESIÓN / REGISTRO -->
+    <!-- Modal para INICIAR SESIÓN -->
     <div id="modal-login" class="modal" style="display: flex;">
         <div class="modal-contenido" style="text-align: center;">
             <h2>Bienvenido a tu Pizarra</h2>
@@ -38,6 +38,25 @@
             </button>
 
             <p id="mensaje-error-login" class="error-login"></p>
+        </div>
+    </div>
+
+    <!-- Modal para REGISTRO -->
+    <div id="modal-registro" class="modal">
+        <div class="modal-contenido" style="text-align: center;">
+            <h2>Crear Cuenta</h2>
+            <p>Rellena tus datos para registrarte.</p>
+
+            <input type="email" id="input-email-registro" placeholder="Correo electrónico" required>
+            <input type="password" id="input-password-registro" placeholder="Contraseña (mín. 6 caracteres)" required>
+            <input type="password" id="input-password-confirmar" placeholder="Repite la contraseña" required>
+
+            <p id="mensaje-error-registro" class="error-login"></p>
+
+            <div class="acciones-modal">
+                <button type="button" id="btn-volver-login">Volver</button>
+                <button type="button" id="btn-confirmar-registro">Crear Cuenta</button>
+            </div>
         </div>
     </div>
 
@@ -100,7 +119,7 @@
             </div>
         </div>
     </div>
-    
+
     <script type="module" src="script.js"></script>
 </body>
 

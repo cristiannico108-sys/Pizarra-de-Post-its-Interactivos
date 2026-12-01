@@ -1,4 +1,4 @@
-import { addDoc, deleteDoc, doc, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { addDoc, deleteDoc, doc, getDocs, query, where, updateDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import {
     signInWithPopup,
     signOut,
@@ -8,9 +8,13 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 import { db, notasRef, auth, provider } from "./firebase_config.js";
 
+/* ==================================================
+                VARIABLES GLOBALES
+   ================================================== */
 var btnCrear = document.getElementById("btn-crear");
 var pizarra = document.getElementById("pizarra");
 
+// Modal de LOGIN
 var modalLogin = document.getElementById("modal-login");
 var inputEmail = document.getElementById("input-email");
 var inputPassword = document.getElementById("input-password");
@@ -20,19 +24,33 @@ var btnGoogleLogin = document.getElementById("btn-google-login");
 var btnLogout = document.getElementById("btn-logout");
 var mensajeErrorLogin = document.getElementById("mensaje-error-login");
 
+// Modal de REGISTRO
+var modalRegistro = document.getElementById("modal-registro");
+var inputEmailRegistro = document.getElementById("input-email-registro");
+var inputPasswordRegistro = document.getElementById("input-password-registro");
+var inputPasswordConfirmar = document.getElementById("input-password-confirmar");
+var btnConfirmarRegistro = document.getElementById("btn-confirmar-registro");
+var btnVolverLogin = document.getElementById("btn-volver-login");
+var mensajeErrorRegistro = document.getElementById("mensaje-error-registro");
+
+// Modal de CREAR
 var modalCrear = document.getElementById("modal-crear");
 var btnCancelarCrear = document.getElementById("btn-cancelar-crear");
 var btnGuardarCrear = document.getElementById("btn-guardar-crear");
 
+// Modal de EDICIÓN
 var modalEdicion = document.getElementById("modal-edicion");
 var btnCancelarEdicion = document.getElementById("btn-cancelar-edicion");
 var btnGuardar = document.getElementById("btn-guardar");
 
+// Modal de BORRADO
 var modalBorrar = document.getElementById("modal-borrar");
 var btnConfirmarBorrar = document.getElementById("btn-confirmar-borrar");
 var btnCancelarBorrar = document.getElementById("btn-cancelar-borrar");
 
+// Variables de estado
 var notaABorrar = null;
+var notaAEditar = null;
 var posInicialLeft = 0;
 var posInicialTop = 0;
 
@@ -53,6 +71,7 @@ function dibujarPostIt(id, texto, color, posX, posY) {
     nuevaNota.style.left = `${posX}px`;
     nuevaNota.style.top = `${posY}px`;
     nuevaNota.dataset.id = id;
+    nuevaNota.dataset.color = color;
 
     var parrafo = document.createElement("p");
     parrafo.innerText = texto;
@@ -63,28 +82,16 @@ function dibujarPostIt(id, texto, color, posX, posY) {
     hacerArrastrable(nuevaNota);
 }
 
-// async ---> realizo peticiones a Firestore sin congelar la interfaz
 async function cargarNotasUsuario(uid) {
-    // 1. Vacio el DOM para que no se vean las notas de la cuenta anterior
     limpiarPizarra();
-
     try {
-        // 2. Consulta que busca en "Post-It" únicamente los documentos cuyo campo 'uid' coincida con el del usuario activo
         var consulta = query(notasRef, where("uid", "==", uid));
+        var snapshot = await getDocs(consulta);
 
-        // 3. Ejecuto la consulta y pauso la función (await) hasta recibir los resultados (snapshot)
-        var snapshot = await getDocs(consulta); // ejecuta consulta en base de datos y descarga documentos que cumplen las condiciones en ese momento
-
-        // 4. Limpio para evitar notas duplicadas si el evento de autenticación se disparara dos veces seguidas
         limpiarPizarra();
 
-        // 5. Recorro cada documento devuelto en el snapshot
         snapshot.forEach(function(documento) {
-            
-            var datos = documento.data(); //.data() devuelve objeto JS con los campos que guardamos (texto, color, coordenadas)
-
-            // Delegamos el renderizado pasando también el metadato 'documento.id' (el ID autogenerado
-            // por Firebase), que se guardará en dataset.id para poder borrar esa nota exacta más tarde
+            var datos = documento.data();
             dibujarPostIt(
                 documento.id,
                 datos.texto,
@@ -94,37 +101,42 @@ async function cargarNotasUsuario(uid) {
             );
         });
     } catch (error) {
-        // Captura errores de conexión o de reglas de seguridad sin romper el resto del script
         console.error("Error al cargar las notas del usuario:", error);
     }
 }
 
 /* ==================================================
-        AUTENTICACIÓN (EMAIL/PASSWORD Y GOOGLE)
+        AUTENTICACIÓN (LOGIN, REGISTRO Y GOOGLE)
    ================================================== */
-// Traduce los códigos de error de Firebase Auth a mensajes legibles para el usuario
-function mostrarErrorAuth(codigoError) {
+// El segundo parámetro usa un valor por defecto (= mensajeErrorLogin):
+// permite reutilizar esta misma función tanto en el modal de login como en el de registro
+function mostrarErrorAuth(codigoError, elementoMensaje = mensajeErrorLogin) {
+    console.error("Código de error Firebase Auth:", codigoError);
+    // Firebase devuelve códigos técnicos (error.code); los traducimos a mensajes claros para el usuario
     switch (codigoError) {
+        case "auth/operation-not-allowed":
+            elementoMensaje.innerText = "Activa 'Correo electrónico/contraseña' en Firebase Console.";
+            break;
         case "auth/invalid-email":
-            mensajeErrorLogin.innerText = "El formato del correo no es válido.";
+            elementoMensaje.innerText = "El formato del correo no es válido.";
             break;
         case "auth/user-not-found":
         case "auth/wrong-password":
         case "auth/invalid-credential":
-            mensajeErrorLogin.innerText = "Correo o contraseña incorrectos.";
+            elementoMensaje.innerText = "Correo o contraseña incorrectos.";
             break;
         case "auth/email-already-in-use":
-            mensajeErrorLogin.innerText = "Este correo ya está registrado.";
+            elementoMensaje.innerText = "Este correo ya está registrado (o vinculado a Google).";
             break;
         case "auth/weak-password":
-            mensajeErrorLogin.innerText = "La contraseña debe tener al menos 6 caracteres.";
+            elementoMensaje.innerText = "La contraseña debe tener al menos 6 caracteres.";
             break;
         default:
-            mensajeErrorLogin.innerText = "Error de autenticación. Inténtalo de nuevo.";
+            elementoMensaje.innerText = "Error: " + codigoError;
     }
 }
 
-// Iniciar sesión con correo y contraseña
+// Inicia sesión con una cuenta ya existente; si es correcto, dispara onAuthStateChanged
 btnLoginEmail.addEventListener("click", async function() {
     mensajeErrorLogin.innerText = "";
     let email = inputEmail.value.trim();
@@ -138,25 +150,50 @@ btnLoginEmail.addEventListener("click", async function() {
     try {
         await signInWithEmailAndPassword(auth, email, password);
     } catch (error) {
-        mostrarErrorAuth(error.code);
+        mostrarErrorAuth(error.code, mensajeErrorLogin);
     }
 });
 
-// Registrar una cuenta nueva con correo y contraseña (inicia sesión automáticamente tras crearla)
-btnRegistroEmail.addEventListener("click", async function() {
+// No registra todavía: solo intercambia la visibilidad de los modales y limpia campos previos
+btnRegistroEmail.addEventListener("click", function() {
     mensajeErrorLogin.innerText = "";
-    let email = inputEmail.value.trim();
-    let password = inputPassword.value;
+    mensajeErrorRegistro.innerText = "";
+    inputEmailRegistro.value = "";
+    inputPasswordRegistro.value = "";
+    inputPasswordConfirmar.value = "";
 
-    if (email === "" || password === "") {
-        mensajeErrorLogin.innerText = "Rellena el correo y la contraseña para registrarte.";
+    modalLogin.style.display = "none";
+    modalRegistro.style.display = "flex";
+});
+
+btnVolverLogin.addEventListener("click", function() {
+    modalRegistro.style.display = "none";
+    modalLogin.style.display = "flex";
+});
+
+// Ejecuta el alta real en Firebase tras validar en cliente que ambas contraseñas coinciden
+btnConfirmarRegistro.addEventListener("click", async function() {
+    mensajeErrorRegistro.innerText = "";
+    let email = inputEmailRegistro.value.trim();
+    let password = inputPasswordRegistro.value;
+    let confirmar = inputPasswordConfirmar.value;
+
+    if (email === "" || password === "" || confirmar === "") {
+        mensajeErrorRegistro.innerText = "Rellena todos los campos.";
+        return;
+    }
+
+    if (password !== confirmar) {
+        mensajeErrorRegistro.innerText = "Las contraseñas no coinciden.";
         return;
     }
 
     try {
+        // Crea el usuario en Firebase Authentication e inicia su sesión automáticamente,
+        // lo que activa onAuthStateChanged para cerrar los modales y cargar su pizarra vacía
         await createUserWithEmailAndPassword(auth, email, password);
     } catch (error) {
-        mostrarErrorAuth(error.code);
+        mostrarErrorAuth(error.code, mensajeErrorRegistro);
     }
 });
 
@@ -181,17 +218,21 @@ btnLogout.addEventListener("click", async function() {
     }
 });
 
-// Observador del estado de sesión: actúa igual tanto para login con correo como con Google.
-// Al iniciar decide automáticamente si enseñarme el modal de login o dejarme pasar a la pizarra
+// Observador en tiempo real del estado de sesión
 onAuthStateChanged(auth, async function(usuario) {
     if (usuario) {
         inputEmail.value = "";
         inputPassword.value = "";
+        inputEmailRegistro.value = "";
+        inputPasswordRegistro.value = "";
+        inputPasswordConfirmar.value = "";
         modalLogin.style.display = "none";
+        modalRegistro.style.display = "none";
         btnLogout.style.display = "block";
         await cargarNotasUsuario(usuario.uid);
     } else {
         limpiarPizarra();
+        modalRegistro.style.display = "none";
         modalLogin.style.display = "flex";
         btnLogout.style.display = "none";
     }
@@ -210,8 +251,48 @@ btnCancelarCrear.addEventListener("click", function() {
     modalCrear.style.display = "none";
 });
 
+function abrirModalEdicion(elem) {
+    notaAEditar = elem;
+    document.getElementById("input-texto").value = elem.querySelector("p").innerText;
+    document.getElementById("input-color").value = elem.dataset.color || "#fffa65";
+    modalEdicion.style.display = "flex";
+}
+
 btnCancelarEdicion.addEventListener("click", function() {
     modalEdicion.style.display = "none";
+    notaAEditar = null;
+});
+
+btnGuardar.addEventListener("click", async function() {
+    if (!notaAEditar) return;
+
+    let nuevoTexto = document.getElementById("input-texto").value;
+    let nuevoColor = document.getElementById("input-color").value;
+
+    if (nuevoTexto.trim() === "") {
+        alert("Escribe algo antes de guardar.");
+        return;
+    }
+
+    let idNota = notaAEditar.dataset.id;
+
+    try {
+        if (idNota) {
+            await updateDoc(doc(db, "Post-It", idNota), {
+                texto: nuevoTexto,
+                color: nuevoColor
+            });
+        }
+
+        notaAEditar.querySelector("p").innerText = nuevoTexto;
+        notaAEditar.style.backgroundColor = nuevoColor;
+        notaAEditar.dataset.color = nuevoColor;
+
+        modalEdicion.style.display = "none";
+        notaAEditar = null;
+    } catch (error) {
+        console.error("Error al actualizar la nota:", error);
+    }
 });
 
 /* ==================================================
@@ -237,7 +318,7 @@ btnCrear.addEventListener("touchmove", (e) => {
 });
 
 /* ==================================================
-        DRAG & DROP Y GESTO SWIPE EN POST-ITS
+        DRAG & DROP, SWIPE Y TOQUE DE EDICIÓN
    ================================================== */
 function hacerArrastrable(elem) {
     var offsetX, offsetY;
@@ -272,6 +353,7 @@ function hacerArrastrable(elem) {
         let deltaTime = Date.now() - startTime;
 
         let esSwipeHorizontal = Math.abs(deltaX) > 90 && Math.abs(deltaY) < 60 && deltaTime < 400;
+        let esToqueCorto = Math.abs(deltaX) < 10 && Math.abs(deltaY) < 10 && deltaTime < 300;
 
         if (esSwipeHorizontal) {
             notaABorrar = elem;
@@ -279,7 +361,13 @@ function hacerArrastrable(elem) {
             posInicialTop = startY - offsetY;
 
             modalBorrar.style.display = "flex";
+        } else if (esToqueCorto) {
+            abrirModalEdicion(elem);
         }
+    });
+
+    elem.addEventListener("dblclick", function() {
+        abrirModalEdicion(elem);
     });
 }
 
